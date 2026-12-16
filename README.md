@@ -1,52 +1,60 @@
 # Pocket x402 RPC Client
 
-A Node.js client demonstrating how developers can access Pocket Network RPC services using the x402 payment protocol.
+A Node.js client demonstrating paid access to Pocket Network RPC infrastructure using the x402 payment protocol.
 
-The project demonstrates HTTP 402 payment challenges, automatic payment handling, payment requirement validation, spending controls, and RPC response processing.
+The project sends an RPC request to Pocket's zkSync Era service, handles the HTTP 402 payment challenge through the x402 SDK, validates the payment requirements against approved values, applies local spending controls, and processes the resulting RPC response.
 
-## Project Overview
+## Demonstrated live workflow
 
-This client connects to Pocket Network's x402-enabled RPC service on zkSync Era.
+The following workflow was successfully tested on 16 December 2026:
 
-When an unpaid request is submitted, the service returns an HTTP 402 Payment Required response containing payment requirements. The x402 client validates the requirements, creates the appropriate payment authorization, and retries the request.
+1. An unpaid request to the Pocket endpoint returned HTTP 402 with payment requirements.
+2. The client accepted only x402 v2 Exact payments on Base with the configured USDC token, amount, and recipient.
+3. The x402 client created the payment authorization and retried the RPC request.
+4. Pocket returned HTTP 200 and an `eth_blockNumber` result of `0x45fc36d`.
+5. MetaMask showed a confirmed USDC contract interaction for 0.005 USDC.
+6. BaseScan showed the successful USDC transfer from the project wallet to the configured payment recipient.
 
-### Technology Stack
+### Live transaction proof
 
-- Node.js
-- JavaScript (ES Modules)
+- Network: Base
+- Token: USDC
+- Amount: 0.005 USDC
+- Status: Success
+- Transaction hash: `0x9b5e79de9d1c9cca031f809c38e59b22bfcad228d7f079153ca901df333b42f69`
+- [View transaction on BaseScan](https://basescan.org/tx/0x9b5e79de9d1c9cca031f809c38e59b22bfcad228d7f079153ca901df333b42f69)
+
+### Evidence screenshots
+
+**Successful Pocket RPC request**
+
+![Successful live RPC request](evidence/live-rpc-success.webp)
+
+**MetaMask payment confirmation**
+
+![MetaMask confirms 0.005 USDC payment](evidence/metamask-payment-confirmed.webp)
+
+**BaseScan transaction verification**
+
+![BaseScan transaction success](evidence/basescan-transaction-success.webp)
+
+## Technology stack
+
+- Node.js (ES modules)
+- `@x402/fetch`
+- `@x402/evm`
+- `viem`
 - Pocket Network Agentic Portal
-- x402 v2 SDK
-- viem
 - USDC on Base
 
-## Architecture
-
-```text
-Application Entry Point
-        |
-        v
-Pocket RPC Service
-        |
-        v
-Budget Protection
-        |
-        v
-x402 Payment Client
-        |
-        v
-Payment Requirements Validation
-        |
-        v
-Pocket Network RPC Endpoint
-        |
-        v
-Blockchain Data Response
-```
-
-## Project Structure
+## Project structure
 
 ```text
 pocket-x402-client/
+├── evidence/
+│   ├── live-rpc-success.webp
+│   ├── metamask-payment-confirmed.webp
+│   └── basescan-transaction-success.webp
 ├── src/
 │   ├── config/
 │   │   ├── budget.js
@@ -57,6 +65,7 @@ pocket-x402-client/
 │   │   └── errors.js
 │   └── index.js
 ├── tests/
+│   ├── budget-validation.js
 │   └── payment-validation.js
 ├── .env.example
 ├── .gitignore
@@ -69,129 +78,74 @@ pocket-x402-client/
 
 - Node.js 20 or later
 - npm
-- A compatible EVM wallet
+- An EVM wallet configured for Base
 - USDC on Base for live payment testing
 
 ## Installation
 
-Clone the repository:
-
 ```bash
 git clone https://github.com/morrison29/pocket-x402-client.git
 cd pocket-x402-client
-```
-
-Install dependencies:
-
-```bash
 npm install
 ```
 
-## Environment Configuration
+## Environment configuration
 
-Create a `.env` file in the project root.
-
-Use `.env.example` as a template:
+Create a `.env` file in the project root using `.env.example` as a template:
 
 ```env
-PRIVATE_KEY=your_wallet_private_key
+PRIVATE_KEY=your_dedicated_wallet_private_key
 POCKET_NETWORK=eip155:8453
 MAX_SPEND_USDC=1
 ```
 
-Replace the placeholder with the private key of a dedicated test wallet.
+Use a dedicated test wallet. Never share or commit its private key, recovery phrase, payment signatures, or `.env` file.
 
-**Security:**
-- Never share your private key.
-- Never commit your `.env` file.
-- Never expose payment credentials in screenshots or logs.
-- Use a wallet funded only with the amount required for testing.
+## Payment configuration
 
-## Payment Configuration
-
-The client uses the following payment configuration:
-
-| Parameter | Value |
+| Setting | Configured value |
 |---|---|
-| Protocol | x402 v2 |
-| Scheme | Exact |
-| Network | Base |
-| Network identifier | eip155:8453 |
-| Payment token | USDC |
-| Token decimals | 6 |
-| Payment amount | 0.005 USDC |
-| Pocket service | zkSync Era |
+| x402 protocol version | 2 |
+| Scheme | `exact` |
+| Network | `eip155:8453` (Base) |
+| Asset | USDC on Base |
+| Per-request amount | 0.005 USDC |
+| Pocket service | `zksync-era` |
+| RPC method tested | `eth_blockNumber` |
 
-The client validates the payment scheme, network, amount, token contract, recipient address, and protocol version before accepting a payment requirement.
+The client validates the protocol version, scheme, network, amount, USDC contract address, and payment recipient before accepting the payment requirements.
 
-## Payment Flow
+## Spending protection
 
-1. The application sends an RPC request to Pocket Network.
-2. The endpoint responds with HTTP 402 when payment is required.
-3. The x402 client processes the payment requirements.
-4. The custom validator checks the payment details against approved values.
-5. The client creates the payment authorization.
-6. The request is retried with payment information.
-7. The application processes the RPC response.
+The client uses the x402 SDK's per-payment spending controls and a local JSON ledger to reserve each request amount against the configured cumulative budget (`MAX_SPEND_USDC`). The budget test confirms that a request is blocked when the ledger reaches the configured limit.
 
-## Spending Protection
+The local ledger is intended for local, single-process testing. It is not a production-grade shared or concurrency-safe accounting system. Reservations are conservative: a reserved amount remains counted even if the subsequent request fails.
 
-The implementation includes:
+## Error handling
 
-- A maximum payment amount per request.
-- An approved asset and network restriction.
-- A cumulative local budget ledger.
-- A configurable budget through `MAX_SPEND_USDC`.
+The client includes handling for payment-creation failures, payment verification and settlement outcomes, transport errors, HTTP errors, malformed JSON responses, and JSON-RPC errors. It does not intentionally log private keys or payment payloads.
 
-The local ledger reserves the request cost before sending it. Failed attempts therefore remain counted against the budget, providing conservative protection.
+## Tests
 
-The ledger is intended for local, single-process testing and is not a production-grade shared spending database.
-
-## Error Handling
-
-The client includes handling for:
-
-- Payment creation failures.
-- Payment verification failures.
-- Payment settlement failures.
-- Transport errors.
-- HTTP errors.
-- Invalid JSON responses.
-- JSON-RPC errors.
-- Unsupported payment requirements.
-
-Sensitive wallet credentials and payment payloads should never be printed or committed.
-
-## Testing
-
-Run the payment validation tests:
+Run the validation tests from the project root:
 
 ```bash
 node tests/payment-validation.js
+node tests/budget-validation.js
 ```
 
-The tests verify:
+The payment validation tests cover acceptance of the approved payment requirement and rejection of unsupported protocol versions and incorrect payment requirements. The budget test verifies that requests are blocked after the cumulative budget is exhausted.
 
-- Approved payment requirements are accepted.
-- Unsupported x402 protocol versions are rejected.
-- Incorrect payment requirements are rejected.
+## Run the client
 
-## Running the Application
-
-After configuring and funding the test wallet appropriately, run:
+After reviewing the wallet configuration and funding the dedicated wallet, run:
 
 ```bash
 npm start
 ```
 
-The application submits an `eth_blockNumber` request to the Pocket zkSync Era RPC endpoint.
-
-**Note:** Running the application can initiate a real payment. Verify your wallet balance and spending limits before execution.
+**Warning:** Running the client can initiate a real USDC payment. Review the configured recipient, asset, amount, and budget before running it.
 
 ## Repository
 
-GitHub: https://github.com/morrison29/pocket-x402-client
-
-## Purpose
-
-This project demonstrates a practical integration of Pocket Network's x402 payment functionality, showing how developers can interact with payment-enabled RPC infrastructure through a JavaScript client.
+https://github.com/morrison29/pocket-x402-client
